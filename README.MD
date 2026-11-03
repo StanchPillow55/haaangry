@@ -1,144 +1,220 @@
-# Haaangry
+# haaangry-backend — FastAPI MVP
 
-## If Tik-Tok, Tinder, and Doordash had a baby
+TikTok-style food feed backend for the **haaangry** hackathon app. Serves a local video feed, mock ordering, lightweight recipe links, and LLM-assisted recommendations. iOS is “online-first, offline-safe.”
 
-## Demo
-[![Watch the Demo](https://img.youtube.com/vi/qiALzNWwzLU/hqdefault.jpg)](https://youtube.com/shorts/qiALzNWwzLU)
-<video controls width="640">
-  <source src="media/demo.mp4" type="video/mp4">
-</video>
+---
 
+## Quick start
 
-## Inspiration
+```bash
+# Python 3.11 recommended
+python -m venv .venv && source .venv/bin/activate
 
-We are hyped around the idea of emerging AI-Centered Companies. That was the main inspirations we had along these 40 hours.
+pip install -r requirements.txt
 
-Y Combinator "AI-First" company challenge inspired us to reimagine food ordering. We looked at DoorDash's end-to-end experience and asked: what if AI could predict what you want to eat before you even know it? We wanted to combine AI-powered personalization, data-driven UX, and conversational ordering into a single seamless experience where discovery and ordering happen in the same place.
+# Required for /recipes and /recommend
+export ANTHROPIC_API_KEY="<your key>"
 
-## What it does
+# Optional overrides
+export FEED_JSON="./data/videos.json"        # video metadata + download_path entries
+export DOWNLOAD_DIR="./data/downloads"       # where the .mp4 files live
 
-Haaangry is a TikTok-style food discovery and ordering app powered by Claude AI.
+# Run
+uvicorn app.main:app --reload --port 8000
+# API: http://127.0.0.1:8000
+```
 
-- Vertical video feed of cooking content with gesture-based navigation
-- Swipe left → 6 AI-curated recipes (3 articles + 3 videos)
-- Swipe right → 3 AI-matched restaurants with 3 recommended dishes each
-- Clickable menu links that open real restaurant websites
-- In-app ordering with cart and checkout
-- Voice2Order and TextOrder AI assistants for ordering
-- User profiles that track preferences, cravings, and order history over time
+> iOS defaults to `http://127.0.0.1:8000`. CORS is open for local dev.
 
-Claude analyzes each video's title, description, and tags to recommend contextually relevant restaurants and dishes in real-time.
+---
 
-## How we built it
+## Project layout
 
-### Backend
-- FastAPI server with hot-reload and production-ready configuration
-- Claude AI integration with strict JSON schema enforcement
-- Parallel processing via ThreadPoolExecutor for recipe searches
-- Pydantic 2.x for data validation and type safety
-- CORS configured for iOS client requests
-- Static file serving for locally hosted video assets
-- noSQL-based storage: 603-line restaurants.json (20 restaurants × 20 menu items each)
+```
+app/
+  main.py            # FastAPI app + endpoints
+  config.py          # FEED_JSON, DOWNLOAD_DIR, demo profile
+  data_loader.py     # flattens videos.json and builds playable feed
+  mock_data.py       # stub restaurants/menu for intents → options
+  schemas.py         # Pydantic models shared with iOS
+  src/ClaudeClient.py# Anthropic helper with JSON/web enforcement
+data/
+  downloads/         # local .mp4 files (served at /videos)
+  videos.json        # enriched YouTube metadata + download_path
+  restaurants.json   # demo catalog for /recommend
+```
 
-### Frontend
-- SwiftUI + MVVM architecture for clean separation of concerns
-- AVFoundation for smooth 60fps video playback
-- Async/Await networking with type-safe Codable models
-- Gesture recognition for natural swipe navigation
-- PlayerPool optimization to reuse AVPlayer instances and minimize memory
-- Sheet-based modals for recommendations and recipes
-- Clickable menu links using SwiftUI Link component
-- Error recovery with retry mechanisms and graceful fallbacks
+---
 
-### Integration
-- REST API (JSON over HTTP) between iOS app and FastAPI backend
-- ThreadPoolExecutor for parallel Claude API calls (article + video recipe searches)
-- End-to-end schema alignment ensuring menu URLs flow from backend to UI
-- Graceful fallbacks on JSON parse errors or network issues
+## Environment and tools
 
-## Challenges we ran into
+- Python 3.11, FastAPI, Uvicorn, Pydantic.
+- `ANTHROPIC_API_KEY` required for `/recipes` and `/recommend` (Claude web tools used).
+- CORS: `allow_origins=["*"]` for demo.
+- Static serving: if `DOWNLOAD_DIR` resolves, it is mounted at `/videos`.
 
-- Schema drift between Python (Pydantic) and Swift (Codable) models
-- Duplicate struct definitions causing compilation errors
-- SwiftUI View Builder constraints in computed properties
-- Claude API rate limits during parallel requests
-- JSON validation across a 603-line restaurant dataset
-- Memory optimization for multiple concurrent video players
-- Merge conflicts while coordinating parallel development
-- Balancing technical sophistication with hackathon time constraints
+---
 
-## Accomplishments that we're proud of
+## Data model (server-side)
 
-- App that feels like something fundamentally novel
-- Zero compilation errors in final codebase
-- 100% menu URL coverage across all 20 restaurants
-- Expanded catalog from 10 → 20 restaurants (400 total menu items)
-- Sub-3-second average AI recommendation latency
-- 60fps video playback on device
-- End-to-end clickable menu links from backend to UI
-- Production-ready backend running on port 8000 with strict validation
-- 10 cuisine types (exceeded 8+ target)
+Minimal entities used by the API. All currency in **cents**.
 
-## What we learned
+- **users**: id, name, email, default_address_id, credits_balance_cents  
+- **addresses**: id, user_id, line1/line2/city/state/zip, lat/lng  
+- **videos**: id, url, thumb_url, title, description, tags[], like_count, comment_count  
+- **restaurants**: id, name, logo_url, delivery_eta_min/max, delivery_fee_cents  
+- **menu_items**: id, restaurant_id, name, description?, price_cents, image_url?, tags[]?  
+- **orders**: id, user_id, restaurant_id, status, subtotal_cents, delivery_fee_cents, total_cents, eta_minutes, created_at  
+- **order_items**: id, order_id, menu_item_id, name_snapshot, price_cents_snapshot, quantity  
+- **video_intents**: video_id → normalized intent and primary_menu_item_id  
+- **recipes_cache** (optional): video_id → top text links + top YouTube links
 
-### Product
-- Balancing AI complexity with intuitive user experience
-- Importance of gesture-based mobile navigation
-- Value of immediate menu access via external links
-- Trade-offs between feature breadth and implementation depth
+Snapshots preserve historical prices in `order_items`.
 
-### Technical
-- FastAPI architecture and hot-reload workflow
-- Claude AI JSON schema enforcement techniques
-- AVFoundation video lifecycle management
-- Pydantic validation and cross-platform data model alignment
-- SwiftUI MVVM composition and async/await networking
-- Parallel processing in Python with ThreadPoolExecutor
+---
 
+## How video feed works
 
-## What's next for haaangry
+- `data/videos.json` holds per-topic arrays of YouTube items. Each kept item must have a **download_path** pointing to a local `.mp4` in `data/downloads/`.
+- On startup, `data_loader.load_raw` flattens all topics to a list and computes the common download dir. If the dir exists, FastAPI serves it at `/videos`, and `/feed` returns playable URLs like `http://127.0.0.1:8000/videos/<id>.mp4`.
+- Items without a resolvable local file are skipped so AVPlayer never tries to stream a YouTube watch page.
 
-### Immediate Next Steps
-- DoorDash API integration for live order placement
-- Stripe / Apple Pay / Google Pay for payment processing
-- AWS Maps / Google Routes API for delivery tracking
-- Persistent order history and user accounts
+---
 
-### Medium-Term Enhancements
-- Fine-tuned LLM or custom ML model for personalized recommendations
-- Multi-turn conversation-to-order dialogue system
-- User authentication with saved preferences
-- Delivery-time-sensitive filtering based on location
-- Real-time order tracking with push notifications
+## API surface
 
-### Long-Term Vision
-- Social features (share videos, reviews, ratings)
-- Restaurant partnerships for exclusive deals
-- Dietary filters (vegan, halal, allergies, kosher)
-- Multi-language support for global expansion
-- Analytics dashboard for engagement patterns
+Base URL: `http://127.0.0.1:8000`
 
-## Tech Stack
+### GET `/feed` → `[Video]`
+Returns playable feed items.
+```json
+[
+  {
+    "id": "pgbrAtWxPKc",
+    "url": "http://127.0.0.1:8000/videos/pgbrAtWxPKc.mp4",
+    "thumb_url": "...",
+    "title": "Food Review less than $10",
+    "description": "",
+    "tags": [],
+    "like_count": 274819,
+    "comment_count": 1000
+  }
+]
+```
 
-Backend: Python 3.10+, FastAPI 0.120.0, Anthropic Claude 3.5, Pydantic 2.12.3, Uvicorn  
-Frontend: Swift 5+, SwiftUI (iOS 16+), AVFoundation, Combine  
-AI/ML: Anthropic Claude API for semantic matching and recipe discovery  
-Data: JSON storage (20 restaurants × 20 items, 226 videos)
+### GET `/order/options?video_id={id}&title={optional}` → `OrderOptions`
+Rule-based intent and options from `mock_data.py`.
+```json
+{
+  "video_id":"pgbrAtWxPKc",
+  "intent":"Spicy Ramen",
+  "top_restaurants":[{"id":"r1","name":"Ramen Cart","delivery_eta_min":25,"delivery_eta_max":40,"delivery_fee_cents":199}],
+  "prefill":[{"menu_item_id":"m1","name_snapshot":"Spicy Tonkotsu Ramen","price_cents_snapshot":1399,"quantity":1}],
+  "suggested_items":[{"id":"m2","restaurant_id":"r1","name":"Gyoza (6pc)","price_cents":599,"tags":["dumplings"]}]
+}
+```
 
-## Key Metrics
+### POST `/orders` → `Order`
+Confirms immediately for demo.
+```json
+{
+  "id":"o1",
+  "user_id":"u1",
+  "restaurant_id":"r1",
+  "status":"confirmed",
+  "items":[{"menu_item_id":"m1","name_snapshot":"Spicy Tonkotsu Ramen","price_cents_snapshot":1399,"quantity":1}],
+  "subtotal_cents":1399,
+  "delivery_fee_cents":199,
+  "total_cents":1598,
+  "eta_minutes":30
+}
+```
 
-- 226 videos in catalog
-- 20 restaurants spanning 10 cuisines
-- 400 menu items with full metadata
-- 100% menu URL coverage
-- ~3 second average Claude API response time
-- 60fps video playback performance
+### POST `/llm/text` and `/llm/voice` → intent + top restaurants
+Input: `{ "user_text": "birria tacos", "recent_video_id": "..." }` or `{ "transcript": "..." }`.  
+Output mirrors `/order/options` subset.
 
-## Demo Flow
+### GET `/recipes?video_id={id}` → `RecipeLinksResult`
+Runs two Claude web searches with JSON-only prompts. Returns up to 3 article links and 3 YouTube links, labeled and flattened.
 
-1. Scroll through vertical video feed
-2. Swipe left → 6 recipes (3 articles + 3 videos)
-3. Swipe right → 3 AI-matched restaurants with 3 items each
-4. Tap "View Full Menu" → opens restaurant website in Safari
-5. Tap menu item → order confirmation with 30-minute ETA
-6. Alternatively: voice or text chat with the AI assistant
+### GET `/profile` → `Profile`
+Static demo profile from `config.PROFILE`.
+
+### GET `/orders/history` → `{ "orders": [] }`
+Empty for MVP.
+
+### POST `/recommend` → `RecommendOut`
+LLM picks **exactly 3 restaurants** from `data/restaurants.json` and **3 items** per restaurant, then server maps to `MenuItem` models and computes `avg_price_cents`.
+```json
+{
+  "recommendations":[
+    {
+      "restaurant_id":"mcdonalds_e_santa_clara_sj",
+      "restaurant_name":"McDonald's – 1299 E Santa Clara St",
+      "menu_url":"https://...",
+      "items":[{"id":"mcdonalds_e_santa_clara_sj::big-mac","restaurant_id":"mcdonalds_e_santa_clara_sj","name":"Big Mac","price_cents":649}],
+      "avg_price_cents":649
+    }
+  ]
+}
+```
+
+### POST `/confirm` → placeholder
+Echoes the selection for UI flow demos.
+
+---
+
+## Contracts and error handling
+
+- Payloads are small and explicit. Integers for money. Client computes totals and server verifies on `/orders`.
+- On iOS error or timeout the app falls back to bundled fixtures; the backend returns 2xx with predictable shapes.
+- `/order/options` also has a “compat” route that tolerates clients that URL-encoded the `?` into the path.
+
+---
+
+## LLM integration
+
+- `src/ClaudeClient.py` wraps Anthropic with two helpers:
+  - `ask_enforce_json(...)`: forces JSON tool output or brace-slices then minifies.
+  - `ask_web_enforce_json(...)`: enables `web_search_20250305` and `web_fetch_20250910` with citations, then returns minified JSON.
+- Used by `/recipes` and `/recommend`. If `ANTHROPIC_API_KEY` is missing these routes will error; other routes still work.
+
+---
+
+## Fixtures and data prep
+
+1) Collect candidates:
+```bash
+python data/collect_topics.py     # writes youtube_video_links_enriched.json
+```
+2) Download media:
+```bash
+python data/download.py           # populates data/downloads and writes ..._downloaded.json
+```
+3) Create or point `videos.json` at items with `download_path` entries.  
+4) Place the restaurant catalog in `data/restaurants.json`.
+
+---
+
+## Testing with curl
+
+```bash
+curl -s http://127.0.0.1:8000/feed | jq length
+curl -s "http://127.0.0.1:8000/order/options?video_id=pgbrAtWxPKc" | jq .intent
+curl -s -X POST http://127.0.0.1:8000/orders   -H 'content-type: application/json'   -d '{"id":"o1","user_id":"u1","restaurant_id":"r1","status":"created","items":[{"menu_item_id":"m1","name_snapshot":"Spicy Tonkotsu Ramen","price_cents_snapshot":1399,"quantity":1}],"subtotal_cents":1399,"delivery_fee_cents":199,"total_cents":1598,"eta_minutes":0}'
+```
+
+---
+
+## Known limitations
+
+- Menus, restaurants, delivery, and payments are mocked.
+- No auth; single static profile.
+- Speech recognition is client-side; transcripts are posted to the backend as text only.
+- No persistent DB yet; swap to Postgres later.
+
+---
+
+## License
+
+Hackathon demo only. No production guarantees.
