@@ -1,2 +1,16 @@
-# Haaangry Monorepo
 .DS_Store
+.idea/
+xcuserdata/
+DerivedData/
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+private_keys.json
+credentials.json
+service-account.json

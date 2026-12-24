@@ -1,49 +1,37 @@
-# Haaangry Frontend
+# haaangry iOS app
 
-iOS app for discovering restaurants when you're feeling "haaangry" (hangry + angry).
+SwiftUI app for the haaangry feed. See the [main README](../README.md) for what it
+does and for the backend it talks to.
 
-## Requirements
+## Run
 
-- macOS with Xcode 14.0 or later
-- iOS 16.0+ deployment target
-- Swift 5.7+
+Needs Xcode 26: the deployment target is iOS 26.0. Xcode 16.4 can compile the
+project with a warning, but its simulators are too old to run the app.
 
-## Quick Start
+1. Start the backend.
+2. `open HaaangryFrontend.xcodeproj`
+3. Pick an iOS 26 simulator and press Cmd-R.
 
-1. **Open the project in Xcode:**
-   ```bash
-   open HaaangryFrontend.xcodeproj
-   ```
+### On a phone
 
-2. **Select a simulator or device:**
-   - Click the device selector in the toolbar
-   - Choose an iPhone simulator or connected device
+1. Set your team under Signing & Capabilities.
+2. Start the backend with `HOST=0.0.0.0 ./run.sh`.
+3. Set `APIBaseURL` in `HaaangryFrontend/Info.plist` to `http://<your Mac's IP>:8000`.
 
-3. **Build and run:**
-   - Press `Cmd + R` or click the Play button
-   - The app will compile and launch on your selected device
+Voice orders need the microphone and speech recognition permissions, which iOS asks
+for at the first recording.
 
-## Project Structure
+## Layout
 
 ```
 HaaangryFrontend/
-├── HaaangryFrontendApp.swift  # App entry point
-├── ContentView.swift            # Main view
-├── Models/                      # Data models
-├── Views/                       # UI components
-├── Networking/                  # API client
-├── Stores/                      # State management
-├── Utilities/                   # Helper functions
-├── Overlays/                    # UI overlays
-└── Resources/                   # Assets and resources
+  HaaangryFrontendApp.swift   entry point
+  Views/                      feed, recommendations, recipes, orders, chat, voice, profile
+  Stores/                     feed, cart and profile state
+  Networking/                 API client, endpoints, fallback samples
+  Models/                     types shared with the backend's schemas.py
+  Utilities/                  video players, speech, saved orders
+  Resources/fixtures/         samples shown when the server cannot be reached
 ```
 
-## Configuration
-
-Make sure the backend API URL is configured correctly in the networking layer to point to your running backend instance (default: `http://localhost:8000`).
-
-## Troubleshooting
-
-- **Build fails:** Clean the build folder with `Cmd + Shift + K` and rebuild
-- **Simulator issues:** Reset the simulator from `Device > Erase All Content and Settings`
-- **Code signing:** Select your development team in the project settings under `Signing & Capabilities`
+`doc/llm_description.txt` is the original hackathon plan; parts of it were never built.

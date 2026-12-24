@@ -12,7 +12,7 @@ python -m venv .venv && source .venv/bin/activate
 
 pip install -r requirements.txt
 
-# Required for /recipes and /recommend
+# Optional: without it, /recipes and /recommend use keyword fallbacks
 export ANTHROPIC_API_KEY="<your key>"
 
 # Optional overrides
@@ -20,11 +20,12 @@ export FEED_JSON="./data/videos.json"        # video metadata + download_path en
 export DOWNLOAD_DIR="./data/downloads"       # where the .mp4 files live
 
 # Run
-uvicorn app.main:app --reload --port 8000
+./run.sh        # HOST=0.0.0.0 ./run.sh to reach it from a phone
 # API: http://127.0.0.1:8000
 ```
 
-> iOS defaults to `http://127.0.0.1:8000`. CORS is open for local dev.
+> The iOS app defaults to `http://127.0.0.1:8000`. There is no login and CORS is
+> open: with `HOST=0.0.0.0`, anyone on the network can spend your API key.
 
 ---
 
@@ -37,46 +38,37 @@ app/
   data_loader.py     # flattens videos.json and builds playable feed
   mock_data.py       # stub restaurants/menu for intents → options
   schemas.py         # Pydantic models shared with iOS
-  src/ClaudeClient.py# Anthropic helper with JSON/web enforcement
+  fallbacks.py       # answers without Claude
+  src/ClaudeClient.py# Anthropic helper, with and without web search
 data/
-  downloads/         # local .mp4 files (served at /videos)
+  downloads/         # local .mp4 files (served at /videos); not in git
   videos.json        # enriched YouTube metadata + download_path
-  restaurants.json   # demo catalog for /recommend
+  restaurants.json   # demo catalog for /recommend: 20 restaurants, 20 dishes each
+tests/               # unittest, Claude faked
 ```
 
 ---
 
 ## Environment and tools
 
-- Python 3.11, FastAPI, Uvicorn, Pydantic.
-- `ANTHROPIC_API_KEY` required for `/recipes` and `/recommend` (Claude web tools used).
+- Python 3.11 or later, FastAPI, Uvicorn, Pydantic.
+- `ANTHROPIC_API_KEY` for `/recipes` (with Claude's web tools) and `/recommend`.
 - CORS: `allow_origins=["*"]` for demo.
 - Static serving: if `DOWNLOAD_DIR` resolves, it is mounted at `/videos`.
 
 ---
 
-## Data model (server-side)
+## Data model
 
-Minimal entities used by the API. All currency in **cents**.
-
-- **users**: id, name, email, default_address_id, credits_balance_cents  
-- **addresses**: id, user_id, line1/line2/city/state/zip, lat/lng  
-- **videos**: id, url, thumb_url, title, description, tags[], like_count, comment_count  
-- **restaurants**: id, name, logo_url, delivery_eta_min/max, delivery_fee_cents  
-- **menu_items**: id, restaurant_id, name, description?, price_cents, image_url?, tags[]?  
-- **orders**: id, user_id, restaurant_id, status, subtotal_cents, delivery_fee_cents, total_cents, eta_minutes, created_at  
-- **order_items**: id, order_id, menu_item_id, name_snapshot, price_cents_snapshot, quantity  
-- **video_intents**: video_id → normalized intent and primary_menu_item_id  
-- **recipes_cache** (optional): video_id → top text links + top YouTube links
-
-Snapshots preserve historical prices in `order_items`.
+The request and response types are in `app/schemas.py` and match the app's Swift
+models. Money is in integer cents. Nothing is stored: there is no database.
 
 ---
 
 ## How video feed works
 
 - `data/videos.json` holds per-topic arrays of YouTube items. Each kept item must have a **download_path** pointing to a local `.mp4` in `data/downloads/`.
-- On startup, `data_loader.load_raw` flattens all topics to a list and computes the common download dir. If the dir exists, FastAPI serves it at `/videos`, and `/feed` returns playable URLs like `http://127.0.0.1:8000/videos/<id>.mp4`.
+- On startup, `data_loader.load_raw` flattens all topics to a list. Videos are looked up by file name in `DOWNLOAD_DIR` (`run.sh` sets it to `data/downloads`). If the dir exists, FastAPI serves it at `/videos`, and `/feed` returns playable URLs like `http://127.0.0.1:8000/videos/<id>.mp4`.
 - Items without a resolvable local file are skipped so AVPlayer never tries to stream a YouTube watch page.
 
 ---
@@ -115,7 +107,8 @@ Rule-based intent and options from `mock_data.py`.
 ```
 
 ### POST `/orders` → `Order`
-Confirms immediately for demo.
+Confirms immediately for demo. Returns 422 if the order is empty or its totals do
+not add up.
 ```json
 {
   "id":"o1",
@@ -132,10 +125,10 @@ Confirms immediately for demo.
 
 ### POST `/llm/text` and `/llm/voice` → intent + top restaurants
 Input: `{ "user_text": "birria tacos", "recent_video_id": "..." }` or `{ "transcript": "..." }`.  
-Output mirrors `/order/options` subset.
+Same keyword rules as `/order/options`; Claude is not used.
 
 ### GET `/recipes?video_id={id}` → `RecipeLinksResult`
-Runs two Claude web searches with JSON-only prompts. Returns up to 3 article links and 3 YouTube links, labeled and flattened.
+Runs two Claude web searches with JSON-only prompts. Returns up to 3 article links and 3 YouTube links, titled `Read: …` and `Watch: …`. If both searches fail, returns one web search link and one YouTube search link.
 
 ### GET `/profile` → `Profile`
 Static demo profile from `config.PROFILE`.
@@ -144,7 +137,7 @@ Static demo profile from `config.PROFILE`.
 Empty for MVP.
 
 ### POST `/recommend` → `RecommendOut`
-LLM picks **exactly 3 restaurants** from `data/restaurants.json` and **3 items** per restaurant, then server maps to `MenuItem` models and computes `avg_price_cents`.
+Claude picks 3 restaurants from `data/restaurants.json` and 3 items per restaurant. Unknown or missing picks are filled by keyword matching, so the answer always has 3 of each. The server then maps to `MenuItem` models and computes `avg_price_cents`.
 ```json
 {
   "recommendations":[
@@ -167,32 +160,45 @@ Echoes the selection for UI flow demos.
 ## Contracts and error handling
 
 - Payloads are small and explicit. Integers for money. Client computes totals and server verifies on `/orders`.
-- On iOS error or timeout the app falls back to bundled fixtures; the backend returns 2xx with predictable shapes.
-- `/order/options` also has a “compat” route that tolerates clients that URL-encoded the `?` into the path.
+- When a request fails, the app shows bundled samples (feed, recipes, recommendations, order options, profile) or a message (chat, voice).
+- `/order/options` and `/recipes` also have “compat” routes that tolerate clients that URL-encoded the `?` into the path.
 
 ---
 
 ## LLM integration
 
 - `src/ClaudeClient.py` wraps Anthropic with two helpers:
-  - `ask_enforce_json(...)`: forces JSON tool output or brace-slices then minifies.
+  - `ask_enforce_json(...)`: asks for JSON, cuts it out of the reply and minifies it.
   - `ask_web_enforce_json(...)`: enables `web_search_20250305` and `web_fetch_20250910` with citations, then returns minified JSON.
-- Used by `/recipes` and `/recommend`. If `ANTHROPIC_API_KEY` is missing these routes will error; other routes still work.
+- Used by `/recipes` and `/recommend`. If the key is missing or a call fails, they use `app/fallbacks.py`.
 
 ---
 
 ## Fixtures and data prep
 
-1) Collect candidates:
+The catalog in `data/videos.json` lists 226 YouTube videos; 221 have a
+`download_path` from the original machine. Only the file name matters. To download
+them, run this from `data/` (`ffmpeg` must be installed). Check that you may use the
+videos:
+
 ```bash
-python data/collect_topics.py     # writes youtube_video_links_enriched.json
+python -c "import download; download.main('videos.json', 'videos_downloaded.json')"
 ```
-2) Download media:
+
+To collect a new set instead, run `python collect_topics.py`, then `python
+download.py`, and point `FEED_JSON` at
+`youtube_video_links_enriched_downloaded.json`.
+
+---
+
+## Tests
+
 ```bash
-python data/download.py           # populates data/downloads and writes ..._downloaded.json
+python -m unittest discover -s tests
 ```
-3) Create or point `videos.json` at items with `download_path` entries.  
-4) Place the restaurant catalog in `data/restaurants.json`.
+
+They cover orders, matching, recipes, the feed and the Claude helper with a fake
+Claude. Real Claude answers and the YouTube scripts are not tested.
 
 ---
 
