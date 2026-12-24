@@ -27,6 +27,7 @@ from .schemas import (
 from . import config
 from . import data_loader
 from .mock_data import options_for
+from .fallbacks import rank_restaurants, recipe_search_links
 from .src.ClaudeClient import ClaudeClient  # requires ANTHROPIC_API_KEY in env
 
 app = FastAPI(title="haaangry-demo-api", version="0.1.3")
@@ -121,6 +122,11 @@ def order_options_compat(rest: str, title: str | None = None) -> OrderOptions:
 @app.post("/orders", response_model=Order)
 def create_order(order: Order) -> Order:
     print(f"[/orders] create_order items={len(order.items)} subtotal={order.subtotal_cents} fee={order.delivery_fee_cents} total={order.total_cents}")
+    subtotal = sum(i.price_cents_snapshot * i.quantity for i in order.items)
+    if not order.items or any(i.quantity < 1 or i.price_cents_snapshot < 0 for i in order.items) or order.delivery_fee_cents < 0:
+        raise HTTPException(status_code=422, detail="order needs items with a positive quantity")
+    if order.subtotal_cents != subtotal or order.total_cents != subtotal + order.delivery_fee_cents:
+        raise HTTPException(status_code=422, detail="order totals do not match its items")
     order.status = "confirmed"
     order.eta_minutes = 30
     print(f"[/orders] confirmed eta_minutes={order.eta_minutes}")
@@ -223,21 +229,23 @@ def _recipes_core(
     articles_prompt = _prompt_for_recipes(title, description)
     videos_prompt = _prompt_for_recipes_videos(title, description)
 
-    articles_client = ClaudeClient(
-        json_schema='[{"title": "Example", "link": "https://..."}]'
-    )
-    videos_client = ClaudeClient(
-        json_schema='[{"title": "Example", "link": "https://youtube.com/..."}]'
-    )
+    def search(prompt: str, example: str) -> List[Link]:
+        client = ClaudeClient(json_schema=example)
+        return _parse_recipe_links_json(client.ask_web_enforce_json(prompt))
 
+    article_links: List[Link] = []
+    video_links: List[Link] = []
     with ThreadPoolExecutor(max_workers=2) as pool:
-        fut_articles = pool.submit(articles_client.ask_web_enforce_json, articles_prompt)
-        fut_videos = pool.submit(videos_client.ask_web_enforce_json, videos_prompt)
-        raw_articles = fut_articles.result()
-        raw_videos = fut_videos.result()
-
-    article_links = _parse_recipe_links_json(raw_articles)  # List[Link]
-    video_links = _parse_recipe_links_json(raw_videos)      # List[Link]
+        fut_articles = pool.submit(search, articles_prompt, '[{"title": "Example", "link": "https://..."}]')
+        fut_videos = pool.submit(search, videos_prompt, '[{"title": "Example", "link": "https://youtube.com/..."}]')
+        try:
+            article_links = fut_articles.result()
+        except Exception as e:  # no key, timeout, rate limit
+            print(f"[recipes:_core] article search failed: {type(e).__name__}")
+        try:
+            video_links = fut_videos.result()
+        except Exception as e:
+            print(f"[recipes:_core] video search failed: {type(e).__name__}")
 
     # Flatten and tag. Keep original order: all articles first, then videos.
     flattened_links = (
@@ -246,16 +254,21 @@ def _recipes_core(
     )
 
     query_text = title or description or "N/A"
+    if not flattened_links and query_text != "N/A":
+        flattened_links = recipe_search_links(query_text)
     print(f"[recipes:_core] built query text len={len(query_text)} articles_count={len(article_links)} videos_count={len(video_links)} total={len(flattened_links)}")
 
     result = RecipeLinksResult(video_id=video_id, query=query_text, links=flattened_links)
     print(f"[recipes:_core] returning RecipeLinksResult(video_id={result.video_id}, links={len(result.links)})")
-    print(f"[recipes:_core] SENT TO FRONT END", result)
-
     return result
 
 
+@app.get("/recipes", response_model=RecipeLinksResult)
+def recipes(video_id: str = Query(...), title: str | None = None, description: str | None = None) -> RecipeLinksResult:
+    return _recipes_core(video_id, title_override=title, desc_override=description)
 
+
+# Compatibility for clients that URL-encode the "?" into the path.
 @app.get("/recipes/{rest:path}", response_model=RecipeLinksResult)
 def recipes_compat(rest: str, request: Request) -> RecipeLinksResult:
     q = unquote(rest.lstrip("/"))
@@ -274,9 +287,7 @@ def recipes_compat(rest: str, request: Request) -> RecipeLinksResult:
 
     if not vid:
         raise HTTPException(status_code=400, detail="video_id missing")
-    output = _recipes_core(vid, title_override=title, desc_override=description)
-    print("SENT TO FRONT END: ", output)
-    return output
+    return _recipes_core(vid, title_override=title, desc_override=description)
 
 
 @app.get("/profile", response_model=Profile)
@@ -380,19 +391,18 @@ def recommend_api(body: SCH.RecommendIn):
 
     prompt = _build_choice_prompt(title, desc, _REST_CATALOG)
 
-    # Enforce a top-level OBJECT with .restaurants[], each having id and items[]
-    restaurant_agent = ClaudeClient(
-        json_schema=(
-            '{"type":"object","properties":{"restaurants":{"type":"array","items":'
-            '{"type":"object","properties":{"id":{"type":"string"},"items":{"type":"array","items":{"type":"string"}}},'
-            '"required":["id"]}}},"required":["restaurants"]}'
-        )
-    )
-
-    txt = restaurant_agent.ask_enforce_json(prompt)
+    # Ask for a top-level OBJECT with .restaurants[], each having id and items[]
     try:
-        data = json.loads(txt or "{}")
-    except json.JSONDecodeError:
+        restaurant_agent = ClaudeClient(
+            json_schema=(
+                '{"type":"object","properties":{"restaurants":{"type":"array","items":'
+                '{"type":"object","properties":{"id":{"type":"string"},"items":{"type":"array","items":{"type":"string"}}},'
+                '"required":["id"]}}},"required":["restaurants"]}'
+            )
+        )
+        data = json.loads(restaurant_agent.ask_enforce_json(prompt) or "{}")
+    except Exception as e:  # no key, timeout, rate limit, invalid JSON
+        print(f"[/recommend] Claude unavailable, ranking by keywords: {type(e).__name__}")
         data = {}
 
     # Accept several shapes: object with restaurants[], or a bare list, or [{"restaurants":[...]}]
@@ -406,18 +416,23 @@ def recommend_api(body: SCH.RecommendIn):
     else:
         restaurants = []
 
-    print("raw_obj, ", {"restaurants": restaurants})
+    # Keep the valid picks, then fill up to 3 by keyword.
+    picks = [r for r in restaurants if isinstance(r, dict)] if isinstance(restaurants, list) else []
+    picks += [{"id": rid, "items": names} for rid, names in rank_restaurants(title, desc, _REST_CATALOG)]
 
     blocks: list[SCH.RestaurantBlock] = []
-    for rec in (restaurants or [])[:3]:
-        if not isinstance(rec, dict):
-            continue
+    used: set = set()
+    for rec in picks:
+        if len(blocks) == 3:
+            break
         rid = rec.get("id")
-        if not rid or rid not in _REST_BY_ID:
+        if not isinstance(rid, str) or rid not in _REST_BY_ID or rid in used:
             continue
+        used.add(rid)
 
         # Accept either "items" or legacy "item_names"
-        item_names = list(rec.get("items") or rec.get("item_names") or [])[:3]
+        names = rec.get("items") or rec.get("item_names") or []
+        item_names = names[:3] if isinstance(names, list) else []
 
         items, avg_cents = _items_to_menu_models(rid, item_names)
 
@@ -458,7 +473,7 @@ def recommend_api(body: SCH.RecommendIn):
 @app.post("/confirm")
 def confirm_api(body: SCH.ConfirmIn):
     # Placeholder confirmation endpoint
-    print(f"[/confirm] restaurant_id={body.restaurant_id} items={len(body.item.name_snapshot) if hasattr(body, 'item') else 1}")
+    print(f"[/confirm] restaurant_id={body.restaurant_id} quantity={body.item.quantity}")
     return {
         "status": "ok",
         "message": "Order confirmation placeholder",

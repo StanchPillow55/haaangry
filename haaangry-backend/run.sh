@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Usage:
-#   FEED_JSON="./data/videos.json" uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+#   FEED_JSON="./data/videos.json" uvicorn app.main:app --host "${HOST:-127.0.0.1}" --port 8000 --reload
 #
 # Or use this script with defaults:
 #   ./run.sh
@@ -37,7 +37,7 @@ if [ ! -f "$FEED_JSON" ]; then
 fi
 
 if [ -z "${ANTHROPIC_API_KEY:-}" ]; then
-  echo "[run.sh] Warning: ANTHROPIC_API_KEY not set. Claude features will fallback." >&2
+  echo "[run.sh] Warning: ANTHROPIC_API_KEY not set. /recipes and /recommend will use keyword fallbacks." >&2
 fi
 
 echo "[run.sh] FEED_JSON=$FEED_JSON"
@@ -45,4 +45,4 @@ echo "[run.sh] DOWNLOAD_DIR=$DOWNLOAD_DIR"
 echo "[run.sh] Starting API…"
 # --- end added ---
 
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+uvicorn app.main:app --host "${HOST:-127.0.0.1}" --port 8000 --reload
