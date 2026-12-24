@@ -1,0 +1,145 @@
+{
+  "recommendations": [
+    {
+      "restaurant_id": "jamba_coleman_sj",
+      "restaurant_name": "Jamba Juice - San Jose Marketcenter",
+      "menu_url": "https://locations.jamba.com/ca/san-jose/695-coleman-ave",
+      "items": [
+        {
+          "id": "jamba_coleman_sj::orange-c-booster--medium",
+          "restaurant_id": "jamba_coleman_sj",
+          "name": "Orange C-Booster (Medium)",
+          "description": null,
+          "price_cents": 619,
+          "image_url": null,
+          "tags": [
+            "smoothie",
+            "specialty",
+            "citrus"
+          ]
+        },
+        {
+          "id": "jamba_coleman_sj::açaí-super-antioxidant--medium",
+          "restaurant_id": "jamba_coleman_sj",
+          "name": "Açaí Super-Antioxidant (Medium)",
+          "description": null,
+          "price_cents": 619,
+          "image_url": null,
+          "tags": [
+            "smoothie",
+            "specialty",
+            "acai"
+          ]
+        },
+        {
+          "id": "jamba_coleman_sj::protein-berry-workout--medium",
+          "restaurant_id": "jamba_coleman_sj",
+          "name": "Protein Berry Workout (Medium)",
+          "description": null,
+          "price_cents": 619,
+          "image_url": null,
+          "tags": [
+            "smoothie",
+            "specialty",
+            "protein"
+          ]
+        }
+      ],
+      "avg_price_cents": 619
+    },
+    {
+      "restaurant_id": "mcdonalds_e_santa_clara_sj",
+      "restaurant_name": "McDonald's – 1299 E Santa Clara St",
+      "menu_url": "https://www.mcdonalds.com",
+      "items": [
+        {
+          "id": "mcdonalds_e_santa_clara_sj::minecraft-movie-10pc-mcnuggets-meal",
+          "restaurant_id": "mcdonalds_e_santa_clara_sj",
+          "name": "Minecraft Movie 10pc McNuggets Meal",
+          "description": null,
+          "price_cents": 1849,
+          "image_url": null,
+          "tags": [
+            "fast-food",
+            "chicken",
+            "combo"
+          ]
+        },
+        {
+          "id": "mcdonalds_e_santa_clara_sj::10-pc-chicken-mcnuggets",
+          "restaurant_id": "mcdonalds_e_santa_clara_sj",
+          "name": "10 pc Chicken McNuggets",
+          "description": null,
+          "price_cents": 749,
+          "image_url": null,
+          "tags": [
+            "fast-food",
+            "chicken"
+          ]
+        },
+        {
+          "id": "mcdonalds_e_santa_clara_sj::10-pc-chicken-mcnuggets-meal",
+          "restaurant_id": "mcdonalds_e_santa_clara_sj",
+          "name": "10 pc Chicken McNuggets Meal",
+          "description": null,
+          "price_cents": 1529,
+          "image_url": null,
+          "tags": [
+            "fast-food",
+            "chicken",
+            "combo"
+          ]
+        }
+      ],
+      "avg_price_cents": 1376
+    },
+    {
+      "restaurant_id": "chipotle_saratoga_ave_sj",
+      "restaurant_name": "Chipotle Mexican Grill – Westgate Mall",
+      "menu_url": "https://locations.chipotle.com/ca/san-jose/1645-saratoga-ave",
+      "items": [
+        {
+          "id": "chipotle_saratoga_ave_sj::burrito",
+          "restaurant_id": "chipotle_saratoga_ave_sj",
+          "name": "Burrito",
+          "description": null,
+          "price_cents": 1235,
+          "image_url": null,
+          "tags": [
+            "mexican",
+            "entree",
+            "customizable"
+          ]
+        },
+        {
+          "id": "chipotle_saratoga_ave_sj::burrito-bowl",
+          "restaurant_id": "chipotle_saratoga_ave_sj",
+          "name": "Burrito Bowl",
+          "description": null,
+          "price_cents": 1235,
+          "image_url": null,
+          "tags": [
+            "mexican",
+            "bowl",
+            "customizable",
+            "gluten-friendly"
+          ]
+        },
+        {
+          "id": "chipotle_saratoga_ave_sj::salad",
+          "restaurant_id": "chipotle_saratoga_ave_sj",
+          "name": "Salad",
+          "description": null,
+          "price_cents": 1235,
+          "image_url": null,
+          "tags": [
+            "mexican",
+            "salad",
+            "customizable"
+          ]
+        }
+      ],
+      "avg_price_cents": 1235
+    }
+  ]
+}

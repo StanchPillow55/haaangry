@@ -3,12 +3,16 @@
 <plist version="1.0">
 <dict>
 	<key>APIBaseURL</key>
-	<string>http://192.168.2.1:8000</string>
+	<string>http://127.0.0.1:8000</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Used to hear your order when you tap Record.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Used to turn your spoken order into text.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_http._tcp.</string>

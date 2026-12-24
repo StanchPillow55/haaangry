@@ -5,6 +5,7 @@ struct ChatToOrderView: View {
     @State private var input = ""
     @State private var responseIntent: String?
     @State private var top: [Restaurant] = []
+    @State private var problem: String?
 
     var body: some View {
         VStack(spacing: 12) {
@@ -42,12 +43,20 @@ struct ChatToOrderView: View {
                         if let data: Resp = await APIClient.shared.request(.llmText, body: Req(user_text: input), fallback: nil) {
                             responseIntent = data.intent
                             top = data.top_restaurants
+                            problem = nil
+                        } else {
+                            problem = "Could not reach the server. Try again."
                         }
                     }
                 }
                 .glassButton()
+                .disabled(input.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             .padding(.top, 2)
+
+            if let problem {
+                Text(problem).font(.footnote).foregroundStyle(.red)
+            }
         }
         .padding()
     }

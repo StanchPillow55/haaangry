@@ -5,16 +5,11 @@ import Network
 final class APIClient {
     static let shared = APIClient()
 
-    // Read from Info.plist; Simulator defaults to localhost.
+    // Read from Info.plist; localhost when missing. A phone needs the Mac's LAN address there.
     private let baseURL: URL = {
         if let s = Bundle.main.object(forInfoDictionaryKey: "APIBaseURL") as? String,
            let u = URL(string: s) { return u }
-        #if targetEnvironment(simulator)
         return URL(string: "http://127.0.0.1:8000")!
-        #else
-        // On device you must set APIBaseURL in Info.plist
-        return URL(string: "http://127.0.0.1:8000")!
-        #endif
     }()
 
     private let session: URLSession = {
@@ -108,7 +103,7 @@ extension APIClient {
     /// Body: { "video_id": "<id>" }
     /// Response: APIRecommendOut
     public func recommend(videoID: String) async -> APIRecommendOut? {
-        await requestPath("/recommend", method: "POST", body: _RecommendIn(video_id: videoID)) as APIRecommendOut?
+        await requestPath("/recommend", method: "POST", body: _RecommendIn(video_id: videoID), fallback: .recommendV1) as APIRecommendOut?
     }
 
     /// POST /confirm
@@ -125,7 +120,6 @@ extension APIClient {
         return await requestPath("/confirm", method: "POST", body: payload)
     }
 
-    // Raw-path helper to avoid touching Endpoint definitions.
     // Raw-path helper to avoid touching Endpoint definitions.
     private func requestPath<T: Decodable>(
         _ path: String,
