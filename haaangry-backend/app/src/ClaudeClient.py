@@ -13,16 +13,15 @@ class ClaudeClient:
     Minimal Claude client with optional web tools and JSON enforcement.
 
     Constructor args:
-      - prompt: default prompt to use if methods are called without overrides
       - model: default model
-      - json_schema: optional JSON Schema dict used by ask_enforce_json()
+      - json_schema: optional JSON Schema, or an example, sent to the JSON methods
       - api_key: overrides ANTHROPIC_API_KEY env
     """
 
     def __init__(
         self,
         model: str = "claude-haiku-4-5",
-        json_schema: Optional[Dict[str, Any]] = None,
+        json_schema: Optional[Any] = None,
         api_key: Optional[str] = None,
         request_timeout: int = 30,
         max_tokens: int = 1024,
@@ -39,25 +38,23 @@ class ClaudeClient:
 
     # ---------- Public API ----------
 
-    def ask(self, prompt: Optional[str] = None) -> str:
+    def ask(self, prompt: str) -> str:
         """Plain ask. No web tools. Free-form text."""
-        p = prompt if prompt is not None else self.prompt
         resp = self.client.messages.create(
             model=self.model,
             max_tokens=self.max_tokens,
             temperature=self.temperature,
-            messages=[{"role": "user", "content": p}],
+            messages=[{"role": "user", "content": prompt}],
         )
         return self._combine_text(resp)
 
-    def ask_web(self, prompt: Optional[str] = None) -> str:
+    def ask_web(self, prompt: str) -> str:
         """
         Ask with Anthropic server tools:
           - web_search_20250305
           - web_fetch_20250910 (beta header required)
         Claude decides when to call them.
         """
-        p = prompt if prompt is not None else self.prompt
         tools = [
             {"type": "web_search_20250305", "name": "web_search", "max_uses": 2},
             {
@@ -71,25 +68,23 @@ class ClaudeClient:
             model=self.model,
             max_tokens=self.max_tokens,
             temperature=self.temperature,
-            messages=[{"role": "user", "content": p}],
+            messages=[{"role": "user", "content": prompt}],
             tools=tools,
             extra_headers={"anthropic-beta": "web-fetch-2025-09-10"},
         )
         return self._combine_text(resp)
 
-    def ask_enforce_json(self, prompt: Optional[str] = None) -> str:
+    def ask_enforce_json(self, prompt: str) -> str:
         """
         Ask with JSON enforcement. No web.
-        Uses a dummy client tool + tool_choice to force a tool_use payload
-        that matches json_schema if provided. Falls back to brace-slicing.
-        Returns minified JSON string.
+        Sends json_schema in the system prompt, then slices the outermost
+        braces from the reply. Returns a minified JSON array string.
         """
-        p = prompt if prompt is not None else self.prompt
 
         # If schema not provided, allow any-object to reduce failures.
         schema = (
             self.json_schema
-            if isinstance(self.json_schema, dict)
+            if self.json_schema
             else {"type": "object", "additionalProperties": True}
         )
 
@@ -103,22 +98,19 @@ class ClaudeClient:
                 f"No commentary. No code fences. No prefixes or suffixes."
                 f"SAMPLE JSON SCHEMA REQUIRED: {schema}"
             ),
-            messages=[{"role": "user", "content": p}],
+            messages=[{"role": "user", "content": prompt}],
         )
-        print("CLAUDE OUT ", self._extract_minified_json(self._combine_text(resp)))
 
         return "[" + self._extract_minified_json(self._combine_text(resp)) + "]"
 
-    def ask_web_enforce_json(self, prompt: Optional[str] = None) -> str:
+    def ask_web_enforce_json(self, prompt: str) -> str:
         """
         Ask with web tools and enforce JSON by slicing the first {...} block,
         then minify. Adds strict instructions to avoid non-JSON output.
         """
-        p = prompt if prompt is not None else self.prompt
-        print("CLAUDE IN ", prompt)
         schema = (
             self.json_schema
-            if isinstance(self.json_schema, dict)
+            if self.json_schema
             else {"type": "object", "additionalProperties": True}
         )
         tools = [
@@ -140,11 +132,10 @@ class ClaudeClient:
                 f"No commentary. No code fences. No prefixes or suffixes."
                 f"SAMPLE JSON SCHEMA REQUIRED: {schema}"
             ),
-            messages=[{"role": "user", "content": p}],
+            messages=[{"role": "user", "content": prompt}],
             tools=tools,
             extra_headers={"anthropic-beta": "web-fetch-2025-09-10"},
         )
-        print("CLAUDE OUT ", self._extract_minified_json(self._combine_text(resp)))
         return "[" + self._extract_minified_json(self._combine_text(resp)) + "]"
 
     # ---------- Internals ----------
@@ -155,12 +146,6 @@ class ClaudeClient:
             if getattr(block, "type", None) == "text":
                 parts.append(getattr(block, "text", ""))
         return "".join(parts).strip()
-
-    def _first_tool_input(self, resp: anthropic.types.Message) -> Optional[Dict[str, Any]]:
-        for block in getattr(resp, "content", []) or []:
-            if getattr(block, "type", None) == "tool_use":
-                return getattr(block, "input", None)
-        return None
 
     def _extract_minified_json(self, text: str) -> str:
         start = text.find("{")

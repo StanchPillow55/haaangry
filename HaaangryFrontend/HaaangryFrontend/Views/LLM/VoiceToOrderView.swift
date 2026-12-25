@@ -4,7 +4,7 @@ struct VoiceToOrderView: View {
     @StateObject var speech = SpeechRecognizer()
     @State private var intent: String?
     @State private var top: [Restaurant] = []
-    @State private var isRecording = false
+    @State private var problem: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -15,14 +15,8 @@ struct VoiceToOrderView: View {
                 .glassContainer(cornerRadius: 14, padding: 12, shadowRadius: 6)
 
             HStack(spacing: 10) {
-                Button(isRecording ? "Stop" : "Record") {
-                    if isRecording {
-                        speech.stop()
-                        isRecording = false
-                    } else {
-                        try? speech.start()
-                        isRecording = true
-                    }
+                Button(speech.isRecording ? "Stop" : "Record") {
+                    if speech.isRecording { speech.stop() } else { speech.start() }
                 }
                 .glassButton()
 
@@ -33,10 +27,18 @@ struct VoiceToOrderView: View {
                         if let data: Resp = await APIClient.shared.request(.llmVoice, body: Req(transcript: speech.transcript), fallback: nil) {
                             intent = data.intent
                             top = data.top_restaurants
+                            problem = nil
+                        } else {
+                            problem = "Could not reach the server. Try again."
                         }
                     }
                 }
                 .glassButton()
+                .disabled(speech.transcript.isEmpty)
+            }
+
+            if let message = speech.problem ?? problem {
+                Text(message).font(.footnote).foregroundStyle(.red)
             }
 
             if let intent {
@@ -56,5 +58,6 @@ struct VoiceToOrderView: View {
             Spacer(minLength: 0)
         }
         .padding()
+        .onDisappear { if speech.isRecording { speech.stop() } }
     }
 }

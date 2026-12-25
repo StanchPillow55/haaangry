@@ -10,7 +10,8 @@ final class FeedStore: ObservableObject {
         isLoading = true
         defer { isLoading = false }
         if let items: [Video] = await APIClient.shared.request(.feed, fallback: .feed) {
-            self.videos = items
+            // A server without downloaded videos returns an empty feed.
+            self.videos = items.isEmpty ? (Fixtures.load(.feed, as: [Video].self) ?? []) : items
         }
     }
 }
